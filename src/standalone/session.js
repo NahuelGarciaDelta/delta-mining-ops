@@ -64,6 +64,28 @@ export async function refreshV9(s){
  const n=await authExchange("refresh_token",{refresh_token:s.refresh_token,email:s.email});
  return saveSession(n);
 }
+export async function updateV9UserProfile({nombre,password=""}={}){
+ if(!isV9Configured)throw Error("V9_BACKEND_NOT_CONFIGURED");
+ let session=currentSession();
+ if(!session?.access_token)throw Error("V9_SESSION_REQUIRED");
+ if(session.refresh_token&&Number(session.expires_at||0)*1000<Date.now()+60000)session=await refreshV9(session);
+ const data={nombre:String(nombre||"").trim().slice(0,90)};
+ if(password)data.password=String(password);
+ const response=await fetch(URL+"/auth/v1/user",{
+  method:"PUT",cache:"no-store",
+  headers:{apikey:KEY,Authorization:"Bearer "+session.access_token,"Content-Type":"application/json",Accept:"application/json"},
+  body:JSON.stringify(data.password?{data:{nombre:data.nombre},password:data.password}:{data:{nombre:data.nombre}})
+ });
+ const user=await response.json().catch(()=>null);
+ if(!response.ok){
+  const error=new Error(String(user?.msg||user?.message||"No se pudo actualizar el perfil V9."));
+  error.status=response.status;
+  error.code=String(user?.code||user?.error_code||"V9_PROFILE_UPDATE_FAILED");
+  throw error;
+ }
+ if(!user||typeof user!=="object")throw Error("V9_PROFILE_INVALID_REPLY");
+ return {user,session};
+}
 export async function requestV9(payload,session){
  const active=session||currentSession();
  if(!active?.access_token)throw Error("V9_SESSION_REQUIRED");
