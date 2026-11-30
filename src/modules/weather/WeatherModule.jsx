@@ -1,10 +1,17 @@
-import{useEffect,useMemo,useState}from"react";
+import{useCallback,useEffect,useMemo,useState}from"react";
 import{BATIDERO_LOCATION,fetchBatideroWeather,operationalRisk,weatherLabel,windDirection}from"../../services/weatherService.js";
 
 export function useBatideroWeather(){
   const[state,setState]=useState({data:null,loading:true,error:""});
-  const load=async(force=false,signal)=>{setState(current=>({...current,loading:true,error:""}));try{const data=await fetchBatideroWeather({force,signal});setState({data,loading:false,error:data.fetchError||""});}catch(error){if(!signal?.aborted)setState(current=>({...current,loading:false,error:error?.message||"Información meteorológica no disponible"}));}};
-  useEffect(()=>{const controller=new globalThis.AbortController();load(false,controller.signal);return()=>controller.abort();},[]);
+  const load=useCallback(async(force=false,signal)=>{setState(current=>({...current,loading:true,error:""}));try{const data=await fetchBatideroWeather({force,signal});setState({data,loading:false,error:data.fetchError||""});}catch(error){if(!signal?.aborted)setState(current=>({...current,loading:false,error:error?.message||"Información meteorológica no disponible"}));}},[]);
+  useEffect(()=>{
+    const controller=new globalThis.AbortController();
+    load(false,controller.signal);
+    const interval=setInterval(()=>load(true),20*60*1000);
+    const onVisible=()=>{if(!document.hidden)load(false);};
+    document.addEventListener("visibilitychange",onVisible);
+    return()=>{controller.abort();clearInterval(interval);document.removeEventListener("visibilitychange",onVisible);};
+  },[load]);
   return{...state,reload:()=>load(true)};
 }
 const n=(value,digits=0)=>Number.isFinite(Number(value))?Number(value).toLocaleString("es-AR",{maximumFractionDigits:digits}):"—";
