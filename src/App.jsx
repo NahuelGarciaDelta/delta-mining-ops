@@ -228,9 +228,9 @@ export default function App(){
     window.addEventListener("keydown",onDateArrow,true);
     return()=>window.removeEventListener("keydown",onDateArrow,true);
   },[]);
-  const[rop02All,setRop02All]=useState([]);
-  const[rop02ControlAll,setRop02ControlAll]=useState([]);
-  const[rop05,setRop05]=useState([]);
+  const[rop02AllBase,setRop02All]=useState([]);
+  const[rop02ControlAllBase,setRop02ControlAll]=useState([]);
+  const[rop05Base,setRop05]=useState([]);
   const[lastUpdate,setLastUpdate]=useState(()=>savedAppData.updatedAt?new Date(savedAppData.updatedAt):null);
   const[sidebarOpen,setSidebarOpen]=useState(()=>savedOr("sidebarOpen",true));
   const[sidebarTooltip,setSidebarTooltip]=useState(null);
@@ -257,7 +257,7 @@ export default function App(){
   const[loadedSources,setLoadedSources]=useState(()=>Object.fromEntries(Object.keys(savedAppData.sources||{}).map(k=>[k,true])));
   const loadedSourcesRef=useRef(Object.fromEntries(Object.keys(savedAppData.sources||{}).map(k=>[k,true])));
   const rawSourcesRef=useRef(savedAppData.sources||{});
-  const[listaEquipos,setListaEquipos]=useState([]);
+  const[listaEquiposBase,setListaEquipos]=useState([]);
   const[dataHydrated,setDataHydrated]=useState(false);
   useEffect(()=>{loadedSourcesRef.current=loadedSources;},[loadedSources]);
   useEffect(()=>{rawSourcesRef.current=rawSources;},[rawSources]);
@@ -297,10 +297,36 @@ export default function App(){
   ),[]);
 
 
-  const control=useMemo(()=>calcControl(rop02All,rop05),[rop02All,rop05]);
   // Estados persistentes de filtros por pestaña
   const[dashSt,setDashSt]=useState(()=>savedOr("dashSt",{proyecto:"todos",modeD:"todo",fechaD:"",fechaDD:"",fechaDH:""}));
-  const[rma15,setRma15]=useState([]);
+  const[rma15Base,setRma15]=useState([]);
+  const[contratoGlobal,setContratoGlobal]=useState("todos");
+  const contratoDeLista=useCallback(row=>String(getValue(row,["Lugar de alquiler","Lugar alquiler","Lugar de Alquiler","LUGAR DE ALQUILER","Ubicación de alquiler","Ubicacion de alquiler","Contrato"])||"S/D").trim()||"S/D",[]);
+  const contratoPorEquipo=useMemo(()=>{
+    const map=new Map();
+    (listaEquiposBase||[]).forEach(row=>{
+      const contrato=contratoDeLista(row);
+      ["Código nuevo","Codigo nuevo","Código Drusila","Codigo Drusila","Código de Drusila","Codigo de Drusila","Código interno","Codigo interno","Interno"].forEach(field=>{
+        machineLookupVariants(getValue(row,[field])||"").forEach(code=>map.set(code,contrato));
+      });
+    });
+    return map;
+  },[listaEquiposBase,contratoDeLista]);
+  const contratosGlobales=useMemo(()=>[...new Set((listaEquiposBase||[]).map(contratoDeLista))].sort((a,b)=>a.localeCompare(b,"es",{sensitivity:"base"})),[listaEquiposBase,contratoDeLista]);
+  const contratoDeEquipo=useCallback(maquina=>{
+    for(const code of machineLookupVariants(maquina||"")){
+      const contrato=contratoPorEquipo.get(code);
+      if(contrato)return contrato;
+    }
+    return "S/D";
+  },[contratoPorEquipo]);
+  const coincideContratoGlobal=useCallback(maquina=>multiIsAll(contratoGlobal,"todos")||matchMulti(contratoDeEquipo(maquina),contratoGlobal,"todos"),[contratoGlobal,contratoDeEquipo]);
+  const listaEquipos=useMemo(()=>multiIsAll(contratoGlobal,"todos")?listaEquiposBase:listaEquiposBase.filter(row=>matchMulti(contratoDeLista(row),contratoGlobal,"todos")),[listaEquiposBase,contratoGlobal,contratoDeLista]);
+  const rma15=useMemo(()=>multiIsAll(contratoGlobal,"todos")?rma15Base:rma15Base.filter(row=>coincideContratoGlobal(row?.maquina)),[rma15Base,contratoGlobal,coincideContratoGlobal]);
+  const rop02All=useMemo(()=>multiIsAll(contratoGlobal,"todos")?rop02AllBase:rop02AllBase.filter(row=>coincideContratoGlobal(row?.maquina)),[rop02AllBase,contratoGlobal,coincideContratoGlobal]);
+  const rop02ControlAll=useMemo(()=>multiIsAll(contratoGlobal,"todos")?rop02ControlAllBase:rop02ControlAllBase.filter(row=>coincideContratoGlobal(row?.maquina)),[rop02ControlAllBase,contratoGlobal,coincideContratoGlobal]);
+  const rop05=useMemo(()=>multiIsAll(contratoGlobal,"todos")?rop05Base:rop05Base.filter(row=>coincideContratoGlobal(row?.maquina)),[rop05Base,contratoGlobal,coincideContratoGlobal]);
+  const control=useMemo(()=>calcControl(rop02All,rop05),[rop02All,rop05]);
   const[stMant,setStMant]=useState(()=>savedOr("stMant",{modo:"dia",proyecto:"todos",tipoMant:"todos",maquina:"todas",fechaD:"",fechaH:"",fechaDia:"",filtroCosto:"total",insumoFiltro:"todos",verGastosExcesivos:false}));
   const[stRma15CtrlEquipo,setStRma15CtrlEquipo]=useState(()=>savedOr("stRma15CtrlEquipo",{proyecto:"todos",maquina:"todas",año:String(new Date().getFullYear()),mesIdx:new Date().getMonth(),fechaSel:""}));
   const[stCHC,setStCHC]=useState(()=>savedOr("stCHC",{proyecto:"todos",añoSelec:String(new Date().getFullYear()),mesIdx:new Date().getMonth()}));
@@ -1170,6 +1196,7 @@ export default function App(){
               </button>}
             </div>
             <div style={{display:"flex",alignItems:"center",gap:12,minWidth:0}}>
+              {contratosGlobales.length>0&&<MultiSel label="Contrato" value={contratoGlobal} onChange={setContratoGlobal} options={[{value:"todos",label:"Todos"},...contratosGlobales.map(contrato=>({value:contrato,label:contrato}))]}/>}
               <div style={{display:"flex",alignItems:"center",gap:7,padding:"5px 9px",borderRadius:7,background:"rgba(0,0,0,.18)",border:`1px solid ${C.border}55`,minWidth:0,maxWidth:"52vw",whiteSpace:"nowrap",overflow:"hidden"}}>
                 <Icon name="user" size={13} color={C.textSub}/>
                 <span style={{fontSize:10,color:C.textSub,overflow:"hidden",textOverflow:"ellipsis"}}>
@@ -1219,7 +1246,7 @@ export default function App(){
             )}
             {!fatalError&&(view==="bienvenida"||lastUpdate||Object.keys(rawSources).length>0||(!loading&&!fatalError))&&!(view==="dashboard"&&loading&&Object.keys(rawSources).length===0)&&(
               <>
-                {view==="bienvenida"&&<ViewBienvenida rawSources={rawSources} rma15={rma15} rop05={rop05} usdRate={usdRate} onNavigate={navigateToView} nombreUsuario={nombreUsuario} areaUsuario={areaUsuario} esAdministrativo={esAdministrativo} onOpenProfile={()=>setSettingsOpen(true)} onLogout={cambiarUsuario} onOpenModule={openModuleFromWelcome} onLoadWelcomeRop02={loadWelcomeRop02Fallback} listaEquipos={listaEquipos} rop02All={rop02All} onReloadLista={()=>loadSources(["lista_equipos"],{force:true})} C={C}/>}
+                {view==="bienvenida"&&<ViewBienvenida rawSources={rawSources} rma15={rma15} rop05={rop05} usdRate={usdRate} onNavigate={navigateToView} nombreUsuario={nombreUsuario} areaUsuario={areaUsuario} esAdministrativo={esAdministrativo} onOpenProfile={()=>setSettingsOpen(true)} onLogout={cambiarUsuario} onOpenModule={openModuleFromWelcome} onLoadWelcomeRop02={loadWelcomeRop02Fallback} listaEquipos={listaEquipos} rop02All={rop02All} contratoOptions={contratosGlobales} contratoValue={contratoGlobal} onContratoChange={setContratoGlobal} onReloadLista={()=>loadSources(["lista_equipos"],{force:true})} C={C}/>}
                 {({tallerSubida:"SUBIDA",tallerBaja:"BAJA",tallerMovilizacion:"MOVILIZACION",tallerCambioEquipo:"CAMBIO_EQUIPO"})[view]&&<ModuleErrorBoundary name="Movimientos de Taller Central" onRetry={loadData}><TallerMovimientosV9 tipo={({tallerSubida:"SUBIDA",tallerBaja:"BAJA",tallerMovilizacion:"MOVILIZACION",tallerCambioEquipo:"CAMBIO_EQUIPO"})[view]} listaEquipos={listaEquipos} rop02All={rop02All}/></ModuleErrorBoundary>}
                 {view==="dashboard"&&<ExecutiveDashboard rop02All={rop02All} rop05={rop05} rma15={rma15} rawSources={rawSources} usdRate={usdRate} onNavigate={navigateToView}/>}
                 {view==="equipmentProfile"&&<ModuleErrorBoundary name="Ficha única del equipo" onRetry={loadData}><EquipmentProfileView listaEquipos={listaEquipos} rop02All={rop02All} rop05={rop05} rma15={rma15} insumos={insumos} usdRate={usdRate} initialCode={resolveEquipmentCodeAlias(selectedEquipmentCode)} onSelectCode={code=>{const resolved=resolveEquipmentCodeAlias(code);setSelectedEquipmentCode(resolved);if(resolved)sessionStorage.setItem("dm_selected_equipment",resolved);}}/></ModuleErrorBoundary>}
