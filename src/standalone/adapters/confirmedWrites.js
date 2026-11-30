@@ -1,10 +1,49 @@
 // El formulario de acceso es el original de Delta OPS, pero su autenticación es V9.
-import {loginV9,requestV9,saveSession,currentSession,refreshV9} from "../session.js";
+import {loginV9,requestV9,saveSession,currentSession,refreshV9,updateV9UserProfile} from "../session.js";
+import {getAuthenticatedUser} from "../../services/authSession.js";
 export function newOperationId(){
   if(globalThis.crypto?.randomUUID)return globalThis.crypto.randomUUID();
   throw new Error("No se puede crear un identificador seguro.");
 }
+async function updateV9Profile(payload){
+  const current=getAuthenticatedUser()||{};
+  const normalizeArea=value=>String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toUpperCase();
+  if(normalizeArea(payload?.area)!==normalizeArea(sessionStorage.getItem("dm_area")||current.area||""))
+    return {ok:false,error:{code:"V9_AREA_MANAGED_BY_ADMIN",message:"El área se administra desde los permisos de V9 y no se puede cambiar desde esta pantalla."}};
+  const nombre=String(payload?.nombre||"").trim().slice(0,90);
+  if(!nombre)return {ok:false,error:{code:"V9_PROFILE_NAME_REQUIRED",message:"Ingresá un nombre."}};
+  try{
+    if(payload?.newPassword){
+      if(!payload?.currentPassword)return {ok:false,error:{code:"V9_CURRENT_PASSWORD_REQUIRED",message:"Ingresá la contraseña actual."}};
+      await loginV9(payload.email,payload.currentPassword);
+    }
+    const saved=await updateV9UserProfile({nombre,password:payload?.newPassword||""});
+    let activeSession=saved.session;
+    if(payload?.newPassword){
+      activeSession=await loginV9(payload.email,payload.newPassword);
+      saveSession(activeSession);
+    }
+    return {ok:true,user:{
+      email:String(saved.user?.email||current.email||payload.email||"").toLowerCase(),
+      nombre:String(saved.user?.user_metadata?.nombre||nombre),
+      rol:current.rol||current.role||"USUARIO",
+      area:String(sessionStorage.getItem("dm_area")||current.area||""),
+      proyecto:current.proyecto||current.project||"TODO"
+    },authToken:activeSession?.access_token||current.authToken||"",mustChangePassword:false};
+  }catch(error){
+    const authError=String(error?.code||error?.message||"");
+    if(authError==="V9_INVALID_CREDENTIALS")
+      return {ok:false,error:{code:"V9_INVALID_CREDENTIALS",message:"La contraseña actual no es correcta."}};
+    if(authError==="V9_SESSION_EXPIRED")
+      return {ok:false,error:{code:"V9_SESSION_EXPIRED",message:"La sesión venció. Volvé a iniciar sesión e intentá nuevamente."}};
+    if(Number(error?.status)>=400&&Number(error?.status)<500){
+      return {ok:false,error:{code:error.code||"V9_PROFILE_UPDATE_REJECTED",message:error.message||"No se pudo actualizar el perfil."}};
+    }
+    throw error;
+  }
+}
 export async function requestAppsScript(url,payload,{timeoutMs=60000}={}){
+  if(payload?.action==="update_user_profile")return updateV9Profile(payload);
   if(payload?.action==="authenticate_user"){
     const s=await loginV9(payload.email,payload.password);
     const result=await requestV9({action:"status"},s); // la API verifica token y rol en el servidor
