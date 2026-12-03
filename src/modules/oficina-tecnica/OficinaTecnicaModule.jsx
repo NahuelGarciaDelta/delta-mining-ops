@@ -5643,7 +5643,35 @@ function ViewCHC({rop02All,extState,setExtState}){
     if(p>=70)return{color:C.yellow,bg:C.yellowDim};
     return{color:C.red,bg:C.redDim};
   };
-  const imprimirGraficos=()=>{if(typeof window!=="undefined")window.print();};
+  const exportarGraficosPDF=()=>{
+    if(typeof window==="undefined"||typeof document==="undefined")return;
+    const serializarGrafico=selector=>{
+      const svg=document.querySelector(selector+" svg");
+      if(!svg)return "";
+      const copia=svg.cloneNode(true);
+      copia.setAttribute("xmlns","http://www.w3.org/2000/svg");
+      copia.setAttribute("width","100%");
+      copia.removeAttribute("style");
+      return copia.outerHTML;
+    };
+    const graficoCumplimiento=serializarGrafico('[data-chc-pdf-chart="cumplimiento"]');
+    const graficoDias=serializarGrafico('[data-chc-pdf-chart="dias"]');
+    if(!graficoCumplimiento||!graficoDias){
+      window.alert("Esperá a que terminen de cargar los gráficos e intentá nuevamente.");
+      return;
+    }
+    const ventana=window.open("","_blank","popup,width=1600,height=1000");
+    if(!ventana)return;
+    const escapar=value=>String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    const contenido='<!doctype html><html lang="es"><head><meta charset="utf-8"><title>ICHC — Gráficos</title><style>'
+      +'@page{size:landscape;margin:10mm}*{box-sizing:border-box}body{margin:0;background:#fff;color:#17202a;font-family:Arial,Helvetica,sans-serif;padding:18px}.encabezado{border-bottom:2px solid #1c7ed6;padding-bottom:10px;margin-bottom:16px}.encabezado h1{font-size:20px;margin:0 0 5px}.encabezado p{font-size:12px;color:#52616b;margin:0}.resumen{display:flex;gap:16px;align-items:center;border:1px solid #dce3e8;border-radius:10px;padding:12px 16px;margin-bottom:16px}.indicador{width:92px;height:92px;border:7px solid #20c66b;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#148a4c;font-weight:800}.indicador strong{font-size:22px}.indicador span{font-size:9px;letter-spacing:.08em}.metricas{display:grid;grid-template-columns:repeat(3,minmax(130px,1fr));gap:8px;flex:1}.metrica{border:1px solid #dce3e8;border-radius:7px;padding:8px 10px}.metrica span{display:block;font-size:10px;color:#52616b}.metrica strong{display:block;font-size:15px;margin-top:3px}.graficos{display:grid;grid-template-columns:1fr 1.35fr;gap:16px}.grafico{border:1px solid #dce3e8;border-radius:10px;padding:12px;background:#fff;break-inside:avoid;page-break-inside:avoid}.grafico h2{font-size:14px;margin:0 0 10px}.grafico svg{display:block;width:100%;height:auto}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact;padding:0}.grafico{break-inside:avoid;page-break-inside:avoid}}</style></head><body>'
+      +'<header class="encabezado"><h1>ICHC — Indicador Control de Horas Contratadas</h1><p>'+escapar(proyectoActual)+' · '+fmtFecha(fechaD)+' → '+fmtFecha(fechaH)+'</p></header>'
+      +'<section class="resumen"><div class="indicador"><strong>'+Number(totales.pctPromedio||0).toFixed(2)+'%</strong><span>CHC PROM.</span></div><div class="metricas"><div class="metrica"><span>Hs efectivas</span><strong>'+fmtNum(totales.horasTrabajo)+'</strong></div><div class="metrica"><span>Hs op. a disposición</span><strong>'+fmtNum(totales.hsOD)+'</strong></div><div class="metrica"><span>Hs contratadas</span><strong>'+fmtNum(totales.hsContratadas)+'</strong></div></div></section>'
+      +'<main class="graficos"><section class="grafico"><h2>% CHC por Equipo</h2>'+graficoCumplimiento+'</section><section class="grafico"><h2>Composición de Días por Equipo</h2>'+graficoDias+'</section></main></body></html>';
+    ventana.document.write(contenido);
+    ventana.document.close();
+    window.setTimeout(()=>{ventana.focus();ventana.print();},250);
+  };
 
 
   return(
@@ -5766,8 +5794,8 @@ function ViewCHC({rop02All,extState,setExtState}){
         }
       `}</style>
       <div className="dm-chc-no-print" style={{display:"flex",justifyContent:"flex-end",marginTop:2}}>
-        <button type="button" onClick={imprimirGraficos} style={{display:"flex",alignItems:"center",gap:6,padding:"7px 13px",borderRadius:7,border:`1px solid ${C.blue}66`,background:C.blueDim,color:C.blue,cursor:"pointer",fontSize:12,fontWeight:700,fontFamily:"Inter"}}>
-          🖨 Imprimir gráficos
+        <button type="button" onClick={exportarGraficosPDF} style={{display:"flex",alignItems:"center",gap:6,padding:"7px 13px",borderRadius:7,border:`1px solid ${C.blue}66`,background:C.blueDim,color:C.blue,cursor:"pointer",fontSize:12,fontWeight:700,fontFamily:"Inter"}}>
+          ⬇ PDF gráficos
         </button>
       </div>
       <div className="dm-chc-print">
@@ -5825,7 +5853,7 @@ function ViewCHC({rop02All,extState,setExtState}){
                   <span style={{fontSize:10,color:C.textSub}}><strong style={{color:C.yellow}}>70%</strong> Atención</span>
                 </div>
               </div>
-              <div style={{padding:"8px 6px 12px"}}>
+              <div data-chc-pdf-chart="cumplimiento" style={{padding:"8px 6px 12px"}}>
                 <ResponsiveContainer width="100%" height={h}>
                   <BarChart data={rowsSorted} layout="vertical" margin={{left:8,right:36}}>
                     <CartesianGrid strokeDasharray="3 3" stroke={C.border} horizontal={false}/>
@@ -5861,7 +5889,7 @@ function ViewCHC({rop02All,extState,setExtState}){
                   </div>
                 ))}
               </div>
-              <div style={{padding:"8px 6px 12px"}}>
+              <div data-chc-pdf-chart="dias" style={{padding:"8px 6px 12px"}}>
                 <ResponsiveContainer width="100%" height={h}>
                   <BarChart data={rowsSorted} layout="vertical" margin={{left:8,right:16}}>
                     <CartesianGrid strokeDasharray="3 3" stroke={C.border} horizontal={false}/>
