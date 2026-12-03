@@ -5643,6 +5643,7 @@ function ViewCHC({rop02All,extState,setExtState}){
     if(p>=70)return{color:C.yellow,bg:C.yellowDim};
     return{color:C.red,bg:C.redDim};
   };
+  const imprimirGraficos=()=>{if(typeof window!=="undefined")window.print();};
 
 
   return(
@@ -5687,7 +5688,7 @@ function ViewCHC({rop02All,extState,setExtState}){
         <StatCard icon="hours" label="Hs Contratadas" value={fmtNum(totales.hsContratadas)} color={C.blue} small/>
         <StatCard icon="warn" label="Días FS Total" value={totales.diasFS} color={C.red} small/>
         <StatCard icon="parts" label="Días OD Total" value={totales.diasOD} color={C.yellow} small/>
-        <StatCard icon="prod" label="% Cumplimiento" value={rows.length?`${totales.pct}%`:"—"} sub={rows.length?(totales.pct>=90?"ÓPTIMO":totales.pct>=70?"ATENCIÓN":"CRÍTICO"):"SIN DATOS"} color={rows.length?semPct(totales.pct).color:C.textMuted} small/>
+        <StatCard icon="prod" label="% Cumplimiento" value={rows.length?`${totales.pctPromedio}%`:"—"} sub={rows.length?(totales.pctPromedio>=90?"ÓPTIMO":totales.pctPromedio>=70?"ATENCIÓN":"CRÍTICO"):"SIN DATOS"} color={rows.length?semPct(totales.pctPromedio).color:C.textMuted} small/>
       </div>
 
 
@@ -5750,15 +5751,39 @@ function ViewCHC({rop02All,extState,setExtState}){
         </div>
       </Card>
 
+      <style>{`
+        .dm-chc-print-title{display:none}
+        @media print{
+          @page{size:landscape;margin:10mm}
+          body *{visibility:hidden!important}
+          .dm-chc-print,.dm-chc-print *{visibility:visible!important}
+          .dm-chc-print{position:absolute!important;left:0!important;top:0!important;width:100%!important;background:${C.bg}!important;color:${C.text}!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+          .dm-chc-print-title{display:flex!important;flex-direction:column!important;gap:3px!important;margin:0 0 10px!important;font-family:Inter,Arial,sans-serif!important;color:${C.text}!important}
+          .dm-chc-print-title strong{font-size:16px!important}
+          .dm-chc-print-title span{font-size:11px!important;color:${C.textSub}!important}
+          .dm-chc-print-grid{grid-template-columns:1fr 1.45fr!important}
+          .dm-chc-print > *{break-inside:avoid;page-break-inside:avoid}
+        }
+      `}</style>
+      <div className="dm-chc-no-print" style={{display:"flex",justifyContent:"flex-end",marginTop:2}}>
+        <button type="button" onClick={imprimirGraficos} style={{display:"flex",alignItems:"center",gap:6,padding:"7px 13px",borderRadius:7,border:`1px solid ${C.blue}66`,background:C.blueDim,color:C.blue,cursor:"pointer",fontSize:12,fontWeight:700,fontFamily:"Inter"}}>
+          🖨 Imprimir gráficos
+        </button>
+      </div>
+      <div className="dm-chc-print">
+        <div className="dm-chc-print-title">
+          <strong>ICHC — Indicador Control de Horas Contratadas</strong>
+          <span>{proyectoActual} · {fmtFecha(fechaD)} → {fmtFecha(fechaH)}</span>
+        </div>
       {/* ── Dashboards ICHC ─────────────────────────────────────────────── */}
       {/* 1. Gauge general — ancho completo */}
       <Card title="Cumplimiento General — % CHC">
         <div style={{padding:"20px 16px",display:"flex",alignItems:"center",gap:24,flexWrap:"wrap",justifyContent:"center"}}>
           {(()=>{
-            const sem=rows.length?semPct(totales.pct):{color:C.textMuted,bg:C.surface};
+            const sem=rows.length?semPct(totales.pctPromedio):{color:C.textMuted,bg:C.surface};
             return(<>
               <div style={{width:130,height:130,borderRadius:"50%",border:`8px solid ${sem.color}`,background:sem.bg,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",boxShadow:`0 0 40px ${sem.color}44`,flexShrink:0}}>
-                <span style={{fontFamily:"Inter",fontSize:34,fontWeight:800,color:sem.color,lineHeight:1}}>{rows.length?`${totales.pct}%`:"—"}</span>
+                <span style={{fontFamily:"Inter",fontSize:34,fontWeight:800,color:sem.color,lineHeight:1}}>{rows.length?`${totales.pctPromedio}%`:"—"}</span>
                 <span style={{fontSize:10,color:sem.color,fontWeight:700,letterSpacing:".1em",marginTop:2}}>CHC</span>
               </div>
               <div style={{display:"flex",flexDirection:"column",gap:8,minWidth:220}}>
@@ -5787,7 +5812,7 @@ function ViewCHC({rop02All,extState,setExtState}){
         const rowsSorted=[...rows].sort((a,b)=>a.maquina.localeCompare(b.maquina));
         const h=Math.max(220,rowsSorted.length*30+50);
         return(
-          <div style={{display:"grid",gridTemplateColumns:"2fr 3fr",gap:14}}>
+          <div className="dm-chc-print-grid" style={{display:"grid",gridTemplateColumns:"2fr 3fr",gap:14}}>
             {/* % CHC por equipo */}
             <Card title="% CHC por Equipo">
               <div style={{padding:"8px 16px 0",display:"flex",gap:16,flexWrap:"wrap"}}>
@@ -5858,6 +5883,7 @@ function ViewCHC({rop02All,extState,setExtState}){
           </div>
         );
       })()}
+      </div>
     </div>
   );
 }
