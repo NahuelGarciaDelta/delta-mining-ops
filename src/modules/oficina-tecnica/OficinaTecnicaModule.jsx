@@ -5793,12 +5793,12 @@ function ViewCHC({rop02All,extState,setExtState}){
           .dm-chc-print > *{break-inside:avoid;page-break-inside:avoid}
         }
       `}</style>
-      <div className="dm-chc-no-print" style={{display:"flex",justifyContent:"flex-end",marginTop:2}}>
-        <button type="button" onClick={exportarGraficosPDF} style={{display:"flex",alignItems:"center",gap:6,padding:"7px 13px",borderRadius:7,border:`1px solid ${C.blue}66`,background:C.blueDim,color:C.blue,cursor:"pointer",fontSize:12,fontWeight:700,fontFamily:"Inter"}}>
+      <div className="dm-chc-no-print" style={{display:"flex",justifyContent:"flex-end",marginTop:-8,marginBottom:-10}}>
+        <button type="button" onClick={exportarGraficosPDF} style={{display:"flex",alignItems:"center",gap:6,padding:"7px 13px",borderRadius:7,border:`1px solid ${C.blue}`,background:C.blue,color:"#fff",boxShadow:`0 5px 14px ${C.blue}55`,cursor:"pointer",fontSize:12,fontWeight:700,fontFamily:"Inter"}}>
           ⬇ PDF gráficos
         </button>
       </div>
-      <div className="dm-chc-print">
+      <div className="dm-chc-print" style={{display:"flex",flexDirection:"column",gap:14}}>
         <div className="dm-chc-print-title">
           <strong>ICHC — Indicador Control de Horas Contratadas</strong>
           <span>{proyectoActual} · {fmtFecha(fechaD)} → {fmtFecha(fechaH)}</span>
