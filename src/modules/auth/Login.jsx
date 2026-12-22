@@ -2,6 +2,7 @@ import React from "react";
 import { buildAuthenticatedUser, saveAuthenticatedSession } from "../../services/authSession.js";
 import {requestAppsScript} from "../../services/confirmedWrites.js";
 import {applyAppearance,loadCentralAppearance,readLocalAppearance,writeLocalAppearance} from "../../services/userAppearance.js";
+import {completePasswordReset,isV9Configured,requestPasswordReset,takeRecoverySession} from "../../standalone/session.js";
 
 export const authenticateLegacyAppsScript=(url,email,password)=>requestAppsScript(url,{action:"authenticate_user",email,password},{timeoutMs:45000});
 
@@ -11,6 +12,9 @@ export default function Login({onLogin,C,APPS_SCRIPT_URL,IMG_LOGIN_FONDO,LOGO,dm
   const[error,setError]=React.useState("");
   const[shake,setShake]=React.useState(false);
   const[validando,setValidando]=React.useState(false);
+  const[recovery,setRecovery]=React.useState(()=>takeRecoverySession());
+  const[newPassword,setNewPassword]=React.useState("");
+  const[resetNotice,setResetNotice]=React.useState("");
   const submitInFlightRef=React.useRef(false);
 
   const showError=(msg)=>{
@@ -91,6 +95,27 @@ export default function Login({onLogin,C,APPS_SCRIPT_URL,IMG_LOGIN_FONDO,LOGO,dm
     }
   };
 
+  const requestRecovery=async()=>{
+    const mail=normalizarMail(usuario);
+    if(!mail||!mail.includes("@")||!mail.includes(".")){showError("Ingresá el correo electrónico completo registrado");return;}
+    setValidando(true);setError("");setResetNotice("");
+    try{
+      await requestPasswordReset(mail,new URL("/v9.html",window.location.origin).toString());
+      setResetNotice("Si el correo está registrado, recibirá un enlace para restablecer la contraseña.");
+    }catch(_){showError("No se pudo solicitar el restablecimiento. Intentá nuevamente más tarde.");}
+    finally{setValidando(false);}
+  };
+
+  const saveRecovery=async()=>{
+    if(newPassword.length<6){showError("La nueva contraseña debe tener al menos 6 caracteres.");return;}
+    setValidando(true);setError("");
+    try{
+      await completePasswordReset(recovery,newPassword);
+      setRecovery(null);setNewPassword("");setResetNotice("Contraseña actualizada. Ya podés iniciar sesión.");
+    }catch(_){showError("No se pudo actualizar la contraseña. Pedí un nuevo enlace e intentá nuevamente.");}
+    finally{setValidando(false);}
+  };
+
   return(
     <div className="dm-login-screen" style={{
       position:"fixed",inset:0,minWidth:"100vw",minHeight:"100dvh",overflow:"hidden",backgroundColor:C.bg
@@ -115,7 +140,19 @@ export default function Login({onLogin,C,APPS_SCRIPT_URL,IMG_LOGIN_FONDO,LOGO,dm
           display:"flex",flexDirection:"column",gap:16,width:320,boxShadow:"0 8px 32px rgba(0,0,0,.34)",
           animation:shake?"shake .4s ease":"none"
         }}>
-          <div style={{fontSize:13,color:C.textSub,textAlign:"center",fontWeight:500}}>Ingresá el correo electrónico registrado y tu contraseña para continuar</div>
+          <div style={{fontSize:13,color:C.textSub,textAlign:"center",fontWeight:500}}>{recovery?"Elegí una nueva contraseña para tu cuenta.":"Ingresá el correo electrónico registrado y tu contraseña para continuar"}</div>
+          {recovery?<>
+          <input
+            type="password" value={newPassword} disabled={validando} minLength="6" autoComplete="new-password"
+            onChange={e=>{setNewPassword(e.target.value);setError("");}}
+            onKeyDown={e=>e.key==="Enter"&&saveRecovery()}
+            placeholder="Nueva contraseña"
+            style={{background:C.surface,border:`1px solid ${error?C.red:C.border}`,borderRadius:8,color:C.text,padding:"10px 14px",fontSize:14,outline:"none",fontFamily:"Inter",width:"100%",boxSizing:"border-box",opacity:validando?.7:1}}
+            autoFocus
+          />
+          {error&&<div style={{fontSize:12,color:C.red,textAlign:"center"}}>{error}</div>}
+          <button onClick={saveRecovery} disabled={validando||!isV9Configured} style={{background:C.accent,border:"none",borderRadius:8,color:"#fff",padding:"10px",fontSize:14,fontWeight:700,fontFamily:"Inter",cursor:validando?"wait":"pointer",letterSpacing:".06em",opacity:validando?.75:1}}>{validando?"ACTUALIZANDO...":"GUARDAR NUEVA CONTRASEÑA"}</button>
+          </>:<>
           <input
             type="email" value={usuario} disabled={validando}
             onChange={e=>{
@@ -144,6 +181,9 @@ export default function Login({onLogin,C,APPS_SCRIPT_URL,IMG_LOGIN_FONDO,LOGO,dm
           >
             {validando?"VALIDANDO...":"INGRESAR"}
           </button>
+          <button onClick={requestRecovery} disabled={validando||!isV9Configured} style={{background:"transparent",border:"none",color:C.accent,padding:"2px",fontSize:12,fontWeight:700,fontFamily:"Inter",cursor:validando?"wait":"pointer"}}>Olvidé mi contraseña</button>
+          </>}
+          {resetNotice&&<div role="status" style={{fontSize:12,color:C.accent,textAlign:"center"}}>{resetNotice}</div>}
         </div>
         <div style={{fontSize:10,color:C.textMuted,textAlign:"center"}}>Usá el correo registrado en “Usuarios autorizados”.<br/>Delta Mining OPS — Acceso restringido</div>
       </div>
