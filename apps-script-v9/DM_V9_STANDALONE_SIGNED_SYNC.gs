@@ -16,10 +16,30 @@ function dmV9StandaloneConfig_(){
   return {
     outboxId:p.getProperty("DM_U4E_SHADOW_OUTBOX_SPREADSHEET_ID")||"",
     secret:p.getProperty("DM_V9_STANDALONE_INGEST_HMAC_SECRET")||"",
-    enabled:p.getProperty("DM_V9_STANDALONE_INGEST_ENABLED")==="true",
+    // A single boolean must never turn on operational delivery.  A later,
+    // separately approved cutover can set both values in the CLONE only.
+    enabled:p.getProperty("DM_V9_STANDALONE_INGEST_ENABLED")==="true" &&
+      p.getProperty("DM_V9_STANDALONE_CUTOVER_APPROVED")==="I_APPROVE_ISOLATED_V9_ONLY",
     snapshotTag:p.getProperty("DM_V9_STANDALONE_SNAPSHOT_TAG")||"2026-10-30",
     cursor:Math.max(2,Number(p.getProperty("DM_V9_STANDALONE_CURSOR")||2)||2)
   };
+}
+var DM_V9_DELIVERY_TAB_="V9_DELIVERY_OUTBOX";
+var DM_V9_DELIVERY_HEADER_=["dataset","task_key","delivery_revision","payload_sha256","request_id","payload_json","delivery_state","attempt_count","last_attempt_at_utc","ack_json","last_error_code","created_at_utc"];
+function dmV9StandaloneDeliveryId_(dataset,key,revision,digest){
+  // Stable across process restarts and HTTP ambiguity; deliberately distinct
+  // from the draft request_id created by 4F.
+  var hex=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
+    "delta-ops-v9/delivery/1|"+dataset+"|"+key+"|"+revision+"|"+digest,
+    Utilities.Charset.UTF_8).map(function(x){return("0"+(x&255).toString(16)).slice(-2);}).join("");
+  return hex.slice(0,8)+"-"+hex.slice(8,12)+"-8"+hex.slice(13,16)+"-a"+hex.slice(17,20)+"-"+hex.slice(20,32);
+}
+function dmV9StandaloneDeliverySheet_(book){
+  var sh=book.getSheetByName(DM_V9_DELIVERY_TAB_);
+  if(!sh){sh=book.insertSheet(DM_V9_DELIVERY_TAB_);sh.getRange(1,1,1,DM_V9_DELIVERY_HEADER_.length).setValues([DM_V9_DELIVERY_HEADER_]);}
+  var header=sh.getRange(1,1,1,DM_V9_DELIVERY_HEADER_.length).getValues()[0];
+  if(header.join("|")!==DM_V9_DELIVERY_HEADER_.join("|"))throw Error("V9_DELIVERY_OUTBOX_SCHEMA_MISMATCH");
+  return sh;
 }
 function dmV9StandaloneRead_(cfg){
   if(!cfg.outboxId)throw Error("V9_OUTBOX_ID_NOT_CONFIGURED");
@@ -55,7 +75,7 @@ function dmV9StandaloneRecord_(row,cfg){
     !/^(rop02_jm|rop02_fs):[A-Za-z0-9_-]+:t[123]$/.test(id)||
     id.indexOf(source+":")!==0||
     !/^[0-9a-f]{64}$/.test(String(row[3]||""))||
-    ["PREPARED_NO_SEND","WAITING_PRODUCTIVITY_NO_SEND"].indexOf(state)<0)
+    state!=="PREPARED_NO_SEND")
      throw Error("V9_OUTBOX_INVALID_RECORD_"+id);
   var data={};
   DM_V9_FIELDS_.forEach(function(key,i){data[key]=values[i]===null||values[i]===undefined?"":values[i];});
@@ -66,6 +86,26 @@ function dmV9StandaloneRecord_(row,cfg){
     origin:"V9_OUTBOX"
   };
   return {record_id:id,delivery_revision:1,payload:data};
+}
+function dmV9StandalonePrepareDeliveryOutbox(){
+  var cfg=dmV9StandaloneConfig_(),book=SpreadsheetApp.openById(cfg.outboxId);
+  var source=dmV9StandaloneRead_(cfg),delivery=dmV9StandaloneDeliverySheet_(book),n=Math.max(0,source.getLastRow()-1);
+  var rows=n?source.getRange(2,1,n,7).getValues():[], existing=Math.max(0,delivery.getLastRow()-1);
+  var known={};if(existing)delivery.getRange(2,1,existing,12).getValues().forEach(function(r){known[String(r[1])+"|"+String(r[3])]=true;});
+  var append=[],waiting=0;
+  rows.forEach(function(row){
+    var state=String(row[6]||"");
+    if(state==="WAITING_PRODUCTIVITY_NO_SEND"||state==="HISTORY_GAP_NO_SEND"){waiting++;return;}
+    if(state!=="PREPARED_NO_SEND")throw Error("V9_UNRECOGNIZED_DRAFT_STATE");
+    var rec=dmV9StandaloneRecord_(row,cfg),digest=String(row[3]),key=rec.record_id+"|"+digest;
+    if(known[key])return;
+    // Delivery revisions are independent from draft revisions. First delivery
+    // is always revision 1, even if the local 4E/4F snapshot is later.
+    var revision=1,requestId=dmV9StandaloneDeliveryId_("rop05",rec.record_id,revision,digest);
+    append.push(["rop05",rec.record_id,revision,digest,requestId,JSON.stringify(rec.payload),"PENDING_NO_SEND",0,"","","",new Date().toISOString()]);
+  });
+  if(append.length)delivery.getRange(delivery.getLastRow()+1,1,append.length,12).setValues(append);
+  return {ok:true,mode:"V9_PERSISTENT_DELIVERY_OUTBOX_PREPARED_NO_SEND",prepared:append.length,waitingProductivity:waiting,operationsSent:0,productionWrites:0};
 }
 function dmV9StandaloneSyncPreview(){
   var cfg=dmV9StandaloneConfig_();
@@ -90,12 +130,14 @@ function dmV9StandaloneSyncBatch(){
     var cfg=dmV9StandaloneConfig_();
     if(!cfg.enabled)return {ok:true,mode:"DISABLED_NO_SEND",operationsSent:0};
     if(cfg.secret.length<32)throw Error("V9_HMAC_SECRET_NOT_CONFIGURED");
-    var sheet=dmV9StandaloneRead_(cfg),last=sheet.getLastRow();
-    if(last<2)return {ok:true,mode:"EMPTY_OUTBOX",operationsSent:0};
+    var book=SpreadsheetApp.openById(cfg.outboxId),sheet=dmV9StandaloneDeliverySheet_(book),last=sheet.getLastRow();
+    if(last<2)return {ok:true,mode:"EMPTY_DELIVERY_OUTBOX",operationsSent:0};
     var start=Math.min(Math.max(cfg.cursor,2),last);
     var end=Math.min(last,start+99);
-    var rows=sheet.getRange(start,1,end-start+1,7).getValues();
-    var records=rows.map(function(row){return dmV9StandaloneRecord_(row,cfg);});
+    var rows=sheet.getRange(start,1,end-start+1,12).getValues();
+    var pending=rows.map(function(row,i){return {row:row,rowNumber:start+i};}).filter(function(x){return x.row[6]==="PENDING_NO_SEND"||x.row[6]==="UNKNOWN_ACK";}).slice(0,1);
+    if(!pending.length)return {ok:true,mode:"V9_NO_PENDING_DELIVERIES",operationsSent:0,cursorNext:end>=last?2:end+1};
+    var records=pending.map(function(x){return {record_id:x.row[1],delivery_revision:Number(x.row[2]),payload:JSON.parse(x.row[5])};});
     var probe=dmV9StandaloneSignedCall_(cfg.secret,{
       action:"probe",dataset:"rop05",
       ids:records.map(function(r){return r.record_id;})
@@ -106,20 +148,25 @@ function dmV9StandaloneSyncBatch(){
     var changes=[],skipped=0;
     records.forEach(function(record){
       var prev=remote[record.record_id],source=record.payload._v9;
-      if(prev&&prev.source_sha256===source.source_sha256&&
-        prev.productivity_state===source.productivity_state){skipped++;return;}
-      record.delivery_revision=prev?Number(prev.delivery_revision)+1:1;
+      if(prev&&prev.source_sha256===source.source_sha256&&prev.productivity_state===source.productivity_state){skipped++;return;}
       changes.push(record);
     });
     var ack={ok:true,mode:"V9_NO_DIFFERENCES",created:0,updated:0};
     if(changes.length){
-      ack=dmV9StandaloneSignedCall_(cfg.secret,{
-        request_id:Utilities.getUuid(),dataset:"rop05",records:changes
-      });
+      // One stable request per persisted delivery row. Batches are deliberately
+      // one-record: an uncertain HTTP response can be reconciled and replayed
+      // without changing another task's request_id.
+      if(changes.length!==1)throw Error("V9_DELIVERY_NOT_ACKABLE_OR_ALREADY_REMOTE");
+      var target=pending.filter(function(x){return x.row[1]===changes[0].record_id;})[0];
+      ack=dmV9StandaloneSignedCall_(cfg.secret,{request_id:target.row[4],dataset:"rop05",records:changes});
       if(ack.dataset!=="rop05"||Number(ack.created||0)+Number(ack.updated||0)+
-        Number(ack.alreadyDelivered||0)!==changes.length)
+        Number(ack.alreadyDelivered||0)!==changes.length || ack.request_id!==target.row[4])
         throw Error("V9_ACK_MISMATCH");
     }
+    pending.forEach(function(x){
+      var r=x.row.slice();r[6]="ACKED";r[7]=Number(r[7]||0)+1;r[8]=new Date().toISOString();r[9]=JSON.stringify(ack);r[10]="";
+      sheet.getRange(x.rowNumber,1,1,12).setValues([r]);
+    });
     PropertiesService.getScriptProperties().setProperty("DM_V9_STANDALONE_CURSOR",
       String(end>=last?2:end+1));
     return {ok:true,mode:"V9_STANDALONE_SIGNED_BATCH",

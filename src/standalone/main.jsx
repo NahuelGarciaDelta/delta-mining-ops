@@ -63,6 +63,9 @@ function App(){
  const checkGas=async()=>{if(!session)return;setGas(null);try{setGas(await requestV9({action:"gas-health"},currentSession()||session));}
   catch(err){setGas({ok:false,error:err.message});}};
  const current=MODULES.find(m=>m[0]===view);
+ const visibleModules=(status?.profile?.allowedViews||[]).length
+  ?MODULES.filter(m=>status.profile.allowedViews.includes(m[0]))
+  :[];
  const currentSource=status?.sources?.find(s=>s.dataset===view);
  if(!session)return <div className="login">
   <h1>DELTA OPS <span className="tag">V9</span></h1>
@@ -81,9 +84,9 @@ function App(){
    <div className="brand">DELTA OPS <span className="tag">V9</span></div>
    <div className="sub">Sistema independiente · Pruebas</div>
    <nav className="nav" aria-label="Áreas de Delta OPS">
-    {groups.map(group=><div key={group}>
+    {groups.filter(group=>visibleModules.some(m=>m[2]===group)).map(group=><div key={group}>
      <div className="sub" style={{marginTop:12,marginBottom:6}}>{group}</div>
-     {MODULES.filter(m=>m[2]===group).map(([key,label])=>
+     {visibleModules.filter(m=>m[2]===group).map(([key,label])=>
       <button key={key} type="button" className={view===key?"active":""}
        aria-current={view===key?"page":undefined} onClick={()=>navTo(key)}>{label}</button>)}
     </div>)}
@@ -94,7 +97,7 @@ function App(){
    <div className="top">
     <div><h1>{current?.[1]||"Delta OPS"}</h1>
      <span className="muted">Sistema aislado · No consulta fuentes de V8.1</span></div>
-    <div className="row"><span className="pill">{session.email}</span>
+    <div className="row"><span className="pill">{status?.profile?.nombre||session.email}</span>
      <button type="button" className="btn ghost" onClick={logout}>Cerrar sesión</button></div>
    </div>
    {error&&<div role="alert" className="panel error">{error}</div>}
