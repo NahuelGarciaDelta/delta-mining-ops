@@ -30,6 +30,32 @@ async function authExchange(grant,payload){
 export async function loginV9(email,password){
  return authExchange("password",{email:String(email||"").trim().toLowerCase(),password});
 }
+export async function requestPasswordReset(email,redirectTo){
+ if(!isV9Configured)throw Error("V9_BACKEND_NOT_CONFIGURED");
+ const address=String(email||"").trim().toLowerCase();
+ const response=await fetch(URL+"/auth/v1/recover",{
+  method:"POST",cache:"no-store",headers:{"apikey":KEY,"Content-Type":"application/json"},
+  body:JSON.stringify({email:address,options:{redirectTo}})
+ });
+ if(!response.ok)throw Error("V9_PASSWORD_RESET_UNAVAILABLE");
+}
+export function takeRecoverySession(){
+ if(typeof window==="undefined")return null;
+ const hash=new URLSearchParams(window.location.hash.replace(/^#/,""));
+ const token=hash.get("access_token");
+ const type=hash.get("type");
+ if(type!=="recovery"||!token)return null;
+ window.history.replaceState({},document.title,window.location.pathname+window.location.search);
+ return {access_token:token};
+}
+export async function completePasswordReset(recovery,password){
+ if(!isV9Configured||!recovery?.access_token)throw Error("V9_RECOVERY_INVALID");
+ const response=await fetch(URL+"/auth/v1/user",{
+  method:"PUT",cache:"no-store",headers:{"apikey":KEY,"Authorization":"Bearer "+recovery.access_token,"Content-Type":"application/json"},
+  body:JSON.stringify({password})
+ });
+ if(!response.ok)throw Error("V9_PASSWORD_RESET_FAILED");
+}
 export async function refreshV9(s){
  if(!s?.refresh_token)throw Error("V9_SESSION_EXPIRED");
  const n=await authExchange("refresh_token",{refresh_token:s.refresh_token,email:s.email});

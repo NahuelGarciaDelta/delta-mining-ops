@@ -1,6 +1,6 @@
 import React,{useCallback,useEffect,useRef,useState} from "react";
 import{createRoot}from"react-dom/client";
-import{currentSession,forgetSession,isV9Configured,loginV9,requestV9,saveSession}from"./session.js";
+import{completePasswordReset,currentSession,forgetSession,isV9Configured,loginV9,requestPasswordReset,requestV9,saveSession,takeRecoverySession}from"./session.js";
 import OperationalTable from"./OperationalTable.jsx";
 import"./style.css";
 
@@ -30,6 +30,8 @@ function App(){
  const[session,setSession]=useState(currentSession);
  const[email,setEmail]=useState("");const[password,setPassword]=useState("");
  const[error,setError]=useState("");const[busy,setBusy]=useState(false);
+ const[resetMode,setResetMode]=useState(false);const[resetNotice,setResetNotice]=useState("");
+ const[recovery,setRecovery]=useState(()=>takeRecoverySession());const[newPassword,setNewPassword]=useState("");
  const[view,setView]=useState("inicio");const[records,setRecords]=useState([]);
  const[status,setStatus]=useState(null);const[gas,setGas]=useState(null);
  const[loading,setLoading]=useState(false);const[offset,setOffset]=useState(0);
@@ -39,6 +41,21 @@ function App(){
   e.preventDefault();if(busy)return;setBusy(true);setError("");
   try{const s=await loginV9(email,password);await requestV9({action:"status"},s);saveSession(s);setSession(s);setPassword("");}
   catch(err){setError(err.message==="V9_INVALID_CREDENTIALS"?"Correo o contraseña incorrectos, o usuario no habilitado en V9.":err.message==="V9_ROLE_NOT_ALLOWED"?"Tu cuenta todavía no tiene permiso en V9.":err.message);}
+  finally{setBusy(false);}
+ };
+ const resetPassword=async(e)=>{
+  e.preventDefault();if(busy)return;setBusy(true);setError("");setResetNotice("");
+  try{
+   const redirectTo=new URL("/v9.html",window.location.origin).toString();
+   await requestPasswordReset(email,redirectTo);
+   setResetNotice("Si el correo está registrado, recibirá un enlace para restablecer la contraseña.");
+  }catch(err){setError(err.message==="V9_PASSWORD_RESET_UNAVAILABLE"?"No se pudo solicitar el restablecimiento. Intentá nuevamente más tarde.":err.message);}
+  finally{setBusy(false);}
+ };
+ const completeRecovery=async(e)=>{
+  e.preventDefault();if(busy)return;setBusy(true);setError("");
+  try{await completePasswordReset(recovery,newPassword);setRecovery(null);setNewPassword("");setResetNotice("Contraseña actualizada. Ya podés iniciar sesión.");}
+  catch(err){setError(err.message==="V9_PASSWORD_RESET_FAILED"?"No se pudo actualizar la contraseña. Pedí un nuevo enlace e intentá nuevamente.":err.message);}
   finally{setBusy(false);}
  };
  const load=useCallback(async()=>{
@@ -67,16 +84,26 @@ function App(){
   ?MODULES.filter(m=>status.profile.allowedViews.includes(m[0]))
   :[];
  const currentSource=status?.sources?.find(s=>s.dataset===view);
+ if(!session&&recovery)return <div className="login">
+  <h1>DELTA OPS <span className="tag">V9</span></h1>
+  <p className="muted">Elegí una nueva contraseña para tu cuenta.</p>
+  <form className="form" onSubmit={completeRecovery}>
+   <label>Nueva contraseña<input autoComplete="new-password" type="password" minLength="6" required value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></label>
+   <button className="btn" disabled={busy||!isV9Configured}>{busy?"Actualizando…":"Guardar nueva contraseña"}</button>
+   {error&&<p role="alert" className="error">{error}</p>}
+  </form></div>;
  if(!session)return <div className="login">
   <h1>DELTA OPS <span className="tag">V9</span></h1>
   <p className="muted">Operaciones · Plataforma independiente</p>
   <div className="panel"><strong>Nuevo entorno Delta OPS</strong>
    <p className="muted">V9 utiliza una base Supabase y un Apps Script distintos. Es necesario habilitar tu usuario en V9; no se aprovecha el token de la aplicación anterior.</p></div>
-  <form className="form" onSubmit={login}>
+  <form className="form" onSubmit={resetMode?resetPassword:login}>
    <label>Correo electrónico<input autoComplete="username" type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label>
-   <label>Contraseña<input autoComplete="current-password" type="password" required value={password} onChange={e=>setPassword(e.target.value)}/></label>
-   <button className="btn" disabled={busy||!isV9Configured}>{busy?"Comprobando acceso…":"Iniciar sesión"}</button>
+   {!resetMode&&<label>Contraseña<input autoComplete="current-password" type="password" required value={password} onChange={e=>setPassword(e.target.value)}/></label>}
+   <button className="btn" disabled={busy||!isV9Configured}>{busy?"Procesando…":resetMode?"Enviar enlace de restablecimiento":"Iniciar sesión"}</button>
+   <button type="button" className="btn ghost" disabled={busy} onClick={()=>{setResetMode(v=>!v);setError("");setResetNotice("");}}>{resetMode?"Volver al inicio de sesión":"Olvidé mi contraseña"}</button>
    {error&&<p role="alert" className="error">{error}</p>}
+   {resetNotice&&<p role="status" className="notice">{resetNotice}</p>}
    {!isV9Configured&&<p className="notice">No se configuró el backend independiente V9.</p>}
   </form></div>;
  return <div className="layout">
