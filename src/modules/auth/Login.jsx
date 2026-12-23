@@ -80,7 +80,13 @@ export default function Login({onLogin,C,APPS_SCRIPT_URL,IMG_LOGIN_FONDO,LOGO,dm
       // No retrasar la entrada a la app esperando preferencias visuales.
       window.setTimeout(()=>actualizarAparienciaCentral(mail),0);
     }catch(err){
-      if(err?.name==="AbortError"){
+      if(err?.message==="V9_INVALID_CREDENTIALS"){
+        showError("Correo o contraseña incorrectos. Verificá tus datos o restablecé la contraseña.");
+      }else if(err?.message==="V9_ROLE_NOT_ALLOWED"){
+        showError("Tu cuenta no está habilitada para Delta OPS V9. Pedí que revisen tu rol.");
+      }else if(err?.message==="V9_BACKEND_NOT_CONFIGURED"){
+        showError("El acceso V9 todavía no está configurado correctamente. Informá este mensaje al administrador.");
+      }else if(err?.name==="AbortError"){
         showError("El servidor de acceso está tardando demasiado. Intentá nuevamente en unos segundos.");
       }else if(Number(err?.status)===502||Number(err?.status)===503||Number(err?.status)===504){
         showError("El servidor está ocupado. Intentá nuevamente en unos segundos.");
