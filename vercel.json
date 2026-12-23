@@ -6,6 +6,9 @@
       "perf/instant-local-first-20260916": false
     }
   },
+  "rewrites": [
+    {"source": "/", "destination": "/v9.html"}
+  ],
   "headers": [
     {
       "source": "/api/apps-script",
