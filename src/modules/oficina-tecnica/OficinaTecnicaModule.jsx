@@ -487,8 +487,8 @@ function ViewListaMaestraEquipos({rows,rop02All,rop05=[],rma15=[],onReloadLista,
       const fallbackResults=[];
       for(let index=0;index<operation.updates.length;index+=1){
         const update=operation.updates[index];
+        const identity=update.identity||{};
         try{
-          const identity=update.identity||{};
           const result=await postUpdateListaEquipo({
             codigoDrusila:identity.codigoDrusila||"",codigoNuevo:identity.codigoNuevo||"",
             codigoDrusilaNorm:normalizeMachineCode(identity.codigoDrusila||""),codigoNuevoNorm:normalizeMachineCode(identity.codigoNuevo||""),
